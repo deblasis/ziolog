@@ -93,15 +93,19 @@ pub const Logger = struct {
         };
     }
 
+    /// Log at debug level. See `log` for attrs shape.
     pub fn debug(self: *const Logger, msg: []const u8, attrs: anytype) void {
         self.log(.debug, msg, attrs);
     }
+    /// Log at info level.
     pub fn info(self: *const Logger, msg: []const u8, attrs: anytype) void {
         self.log(.info, msg, attrs);
     }
+    /// Log at warn level.
     pub fn warn(self: *const Logger, msg: []const u8, attrs: anytype) void {
         self.log(.warn, msg, attrs);
     }
+    /// Log at error level.
     pub fn err(self: *const Logger, msg: []const u8, attrs: anytype) void {
         self.log(.err, msg, attrs);
     }
