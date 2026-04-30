@@ -281,3 +281,44 @@ test "multiple init/deinit do not leak" {
         l.deinit();
     }
 }
+
+test "text sink with scope produces bracketed scope" {
+    var dbg: std.heap.DebugAllocator(.{}) = .{};
+    defer _ = dbg.deinit();
+    const gpa = dbg.allocator();
+
+    var io_handle = std.Io.Threaded.init_single_threaded;
+    const io = io_handle.io();
+
+    var dir = std.Io.Dir.cwd();
+    const tmp_name = "ziolog_test_scope.tmp";
+    const file = try dir.createFile(io, tmp_name, .{ .truncate = true });
+    errdefer {
+        file.close(io);
+        dir.deleteFile(io, tmp_name) catch {};
+    }
+
+    var l = try ziolog.Logger.init(gpa, io, .{
+        .level = .info,
+        .sink = .{ .file_text = file },
+        .scope = "http",
+        .time = fixedClock(),
+    });
+    l.info("request", .{});
+    l.deinit();
+    file.close(io);
+
+    const r_file = try dir.openFile(io, tmp_name, .{ .mode = .read_only });
+    defer r_file.close(io);
+    var rb: [4096]u8 = undefined;
+    var fr = r_file.reader(io, &rb);
+    var list: std.ArrayList(u8) = .empty;
+    errdefer list.deinit(T.allocator);
+    try fr.interface.appendRemainingUnlimited(T.allocator, &list);
+    dir.deleteFile(io, tmp_name) catch {};
+    const got = try list.toOwnedSlice(T.allocator);
+    defer T.allocator.free(got);
+
+    try T.expect(std.mem.indexOf(u8, got, "[http]") != null);
+    try T.expect(std.mem.indexOf(u8, got, "request") != null);
+}
