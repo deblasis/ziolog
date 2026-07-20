@@ -2,7 +2,7 @@
 
 Structured logging in three lines. Levels, scopes, JSON or text sinks, comptime-flattened key-value attrs, fan-out, pluggable time source for snapshot tests. Zero-alloc on the happy path.
 
-`std.log` is correct and minimal: levels, scopes, format string. It is not structured: no key-value pairs, no JSON sink, no per-scope filtering. Every production app rolls its own. ziolog is the small library that gives you the missing pieces and stays out of your way.
+`std.log` is correct and minimal: levels, scopes, format string. It is not structured: no key-value pairs, no JSON sink. Every production app rolls its own. ziolog is the small library that gives you the missing pieces and stays out of your way.
 
 ## Pitch
 
@@ -80,18 +80,13 @@ Both produce:
 
 ## Install
 
-`build.zig.zon`:
+There are no release tags yet, so fetch a branch or a commit:
 
-```zig
-.dependencies = .{
-    .ziolog = .{
-        .url = "https://github.com/deblasis/ziolog/archive/v0.1.0.tar.gz",
-        .hash = "...",
-    },
-},
+```
+zig fetch --save git+https://github.com/deblasis/ziolog#main
 ```
 
-`build.zig`:
+That writes the dependency and its hash into your `build.zig.zon`. Then, in `build.zig`:
 
 ```zig
 const ziolog = b.dependency("ziolog", .{ .target = target, .optimize = optimize });
@@ -208,6 +203,9 @@ Out of scope. Tracing belongs in a future `ziotrace` package.
 
 **Does `Logger.deinit` flush?**
 Each log call flushes its own writer, so there is nothing to flush at deinit. `deinit` only frees the duped scope string. It does not close any file you passed.
+
+**What happens to a record that does not fit?**
+Each call formats into a 1024-byte stack buffer. A text record that does not fit is cut short and still ends with a newline. A json record that does not fit is re-rendered without its attrs, keeping the timestamp, level, scope, as much of the message as fits, and `"truncated":true`, so the line is still valid JSON. Either way one oversized record cannot run into the record after it.
 
 **What if a sink write fails?**
 Errors from the writer are swallowed. Logging must never abort the host program.

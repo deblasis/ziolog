@@ -148,20 +148,52 @@ fn writeJsonScalar(value: anytype, w: *std.Io.Writer) std.Io.Writer.Error!void {
     }
 }
 
-fn writeJsonString(s: []const u8, w: *std.Io.Writer) std.Io.Writer.Error!void {
+/// Escape one byte the way JSON wants it. Returns a slice that is
+/// either a literal or a view into `scratch`, so use it before the
+/// next call.
+fn escapeByte(c: u8, scratch: *[6]u8) []const u8 {
+    return switch (c) {
+        '"' => "\\\"",
+        '\\' => "\\\\",
+        '\n' => "\\n",
+        '\r' => "\\r",
+        '\t' => "\\t",
+        0...0x08, 0x0b, 0x0c, 0x0e...0x1f => std.fmt.bufPrint(scratch, "\\u{x:0>4}", .{c}) catch unreachable,
+        else => blk: {
+            scratch[0] = c;
+            break :blk scratch[0..1];
+        },
+    };
+}
+
+/// Write `s` as a quoted, escaped JSON string.
+pub fn writeJsonString(s: []const u8, w: *std.Io.Writer) std.Io.Writer.Error!void {
     try w.writeByte('"');
-    for (s) |c| {
-        switch (c) {
-            '"' => try w.writeAll("\\\""),
-            '\\' => try w.writeAll("\\\\"),
-            '\n' => try w.writeAll("\\n"),
-            '\r' => try w.writeAll("\\r"),
-            '\t' => try w.writeAll("\\t"),
-            0...0x08, 0x0b, 0x0c, 0x0e...0x1f => try w.print("\\u{x:0>4}", .{c}),
-            else => try w.writeByte(c),
-        }
+    var scratch: [6]u8 = undefined;
+    for (s) |c| try w.writeAll(escapeByte(c, &scratch));
+    try w.writeByte('"');
+}
+
+/// Write `s` as a quoted, escaped JSON string, dropping whatever does
+/// not fit in the writer's remaining space. Never fails, always closes
+/// the quote, and never cuts a UTF-8 sequence or an escape in half, so
+/// the result is still valid JSON. Used by the fallback record the
+/// logger emits when a line overflows its buffer.
+pub fn writeJsonStringClipped(s: []const u8, w: *std.Io.Writer) void {
+    if (w.buffer.len - w.end < 2) return;
+    w.writeByte('"') catch return;
+    var scratch: [6]u8 = undefined;
+    var i: usize = 0;
+    while (i < s.len) {
+        const seq_len = @min(std.unicode.utf8ByteSequenceLength(s[i]) catch 1, s.len - i);
+        var need: usize = 0;
+        for (s[i..][0..seq_len]) |c| need += escapeByte(c, &scratch).len;
+        // Keep one byte back for the closing quote.
+        if (w.end + need + 1 > w.buffer.len) break;
+        for (s[i..][0..seq_len]) |c| w.writeAll(escapeByte(c, &scratch)) catch break;
+        i += seq_len;
     }
-    try w.writeByte('"');
+    w.writeByte('"') catch {};
 }
 
 fn writeJsonScalarSlice(slice: anytype, w: *std.Io.Writer) std.Io.Writer.Error!void {

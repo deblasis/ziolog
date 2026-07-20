@@ -322,3 +322,42 @@ test "text sink with scope produces bracketed scope" {
     try T.expect(std.mem.indexOf(u8, got, "[http]") != null);
     try T.expect(std.mem.indexOf(u8, got, "request") != null);
 }
+
+fn writeOversizedThenNormal(l: *ziolog.Logger) void {
+    const big = "x" ** 4096;
+    l.info("huge", .{ .blob = big });
+    l.info("after", .{ .seq = @as(u32, 2) });
+}
+
+test "an oversized json record does not swallow the record after it" {
+    const got = try writeAndReadFile(writeOversizedThenNormal, .json);
+    defer T.allocator.free(got);
+
+    var lines = std.mem.splitScalar(u8, std.mem.trimEnd(u8, got, "\n"), '\n');
+    const first = lines.next().?;
+    const second = lines.next().?;
+    try T.expect(lines.next() == null);
+
+    const parsed = try std.json.parseFromSlice(std.json.Value, T.allocator, first, .{});
+    defer parsed.deinit();
+    try T.expectEqualStrings("huge", parsed.value.object.get("msg").?.string);
+    try T.expect(parsed.value.object.get("truncated").?.bool);
+
+    try T.expectEqualStrings(
+        "{\"ts\":\"2024-10-27T05:33:20.000Z\",\"level\":\"info\",\"msg\":\"after\",\"seq\":2}",
+        second,
+    );
+}
+
+test "an oversized text record does not swallow the record after it" {
+    const got = try writeAndReadFile(writeOversizedThenNormal, .text);
+    defer T.allocator.free(got);
+
+    var lines = std.mem.splitScalar(u8, std.mem.trimEnd(u8, got, "\n"), '\n');
+    const first = lines.next().?;
+    const second = lines.next().?;
+    try T.expect(lines.next() == null);
+
+    try T.expect(std.mem.startsWith(u8, first, "2024-10-27T05:33:20.000Z INFO huge blob=x"));
+    try T.expectEqualStrings("2024-10-27T05:33:20.000Z INFO after seq=2", second);
+}
