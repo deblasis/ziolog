@@ -18,9 +18,6 @@ jobs:
       - uses: mlugg/setup-zig@v2
         with:
           version: "0.16.0"
-      - name: zig fmt
-        run: zig fmt --check src tests examples bench build.zig
-      - name: zig build test
-        run: zig build test --summary all
-      - name: zig build run-example
-        run: zig build run-example
+      - uses: extractions/setup-just@v3
+      - name: just ci
+        run: just ci
